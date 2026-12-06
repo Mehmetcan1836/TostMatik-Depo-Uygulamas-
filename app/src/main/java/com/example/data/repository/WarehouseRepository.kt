@@ -16,6 +16,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class PendingBatchInput(
+    val productId: Long,
+    val batchNo: String,
+    val expiryRaw: String,
+    val initialQtyMilli: Long,
+    val notes: String,
+    val customUnitsPerContainerMilli: Long = 0L
+)
+
 data class BatchDeductionPreview(
     val batch: InventoryBatchEntity,
     val product: ProductEntity,
@@ -287,6 +296,40 @@ class WarehouseRepository(private val db: AppDatabase) {
         }
     }
 
+    suspend fun addBatches(entries: List<PendingBatchInput>): Int {
+        if (entries.isEmpty()) return 0
+        return db.withTransaction {
+            entries.forEach { item ->
+                val normalizedSkt = DateUtils.normalizeSktText(item.expiryRaw)
+                val epochDay = DateUtils.parseSktToEpochDay(normalizedSkt)
+                val batchId = inventoryDao.insertBatch(
+                    InventoryBatchEntity(
+                        productId = item.productId,
+                        batchNo = item.batchNo.trim(),
+                        expiryDateText = normalizedSkt,
+                        expiryEpochDay = epochDay,
+                        initialQtyMilli = item.initialQtyMilli,
+                        remainingQtyMilli = item.initialQtyMilli,
+                        customUnitsPerContainerMilli = item.customUnitsPerContainerMilli,
+                        notes = item.notes.trim()
+                    )
+                )
+                inventoryDao.insertMovement(
+                    StockMovementEntity(
+                        batchId = batchId,
+                        productId = item.productId,
+                        slipId = null,
+                        batchNoSnapshot = item.batchNo.trim(),
+                        deltaMilli = item.initialQtyMilli,
+                        reason = StockMovementEntity.MOVE_PALET_GIRIS,
+                        note = item.notes.trim()
+                    )
+                )
+            }
+            entries.size
+        }
+    }
+
     suspend fun adjustBatchRemaining(batchId: Long, newRemainingMilli: Long, note: String) {
         if (newRemainingMilli < 0L) return
         db.withTransaction {
@@ -485,6 +528,51 @@ class WarehouseRepository(private val db: AppDatabase) {
                 )
             )
             CloseSlipResult.Success
+        }
+    }
+
+    suspend fun deleteSlips(
+        slipIds: List<Long>,
+        restoreStockForClosed: Boolean
+    ): CloseSlipResult {
+        if (slipIds.isEmpty()) return CloseSlipResult.Error("Silinecek fiş seçilmedi.")
+        return db.withTransaction {
+            var restoredCount = 0
+            for (slipId in slipIds) {
+                val full = slipDao.getFullSlipById(slipId) ?: continue
+                if (restoreStockForClosed && full.slip.status == DailySlipEntity.STATUS_CLOSED) {
+                    val grouped = full.lines
+                        .flatMap { it.dispatches }
+                        .filter { it.batchId != null }
+                        .groupBy { it.batchId!! }
+                    for ((batchId, entries) in grouped) {
+                        val batch = inventoryDao.getBatchById(batchId) ?: continue
+                        val totalRestore = entries.sumOf { it.quantityMilli }
+                        inventoryDao.updateBatch(
+                            batch.copy(remainingQtyMilli = batch.remainingQtyMilli + totalRestore)
+                        )
+                        inventoryDao.insertMovement(
+                            StockMovementEntity(
+                                batchId = batch.id,
+                                productId = batch.productId,
+                                slipId = null,
+                                batchNoSnapshot = batch.batchNo,
+                                deltaMilli = totalRestore,
+                                reason = StockMovementEntity.MOVE_FIS_IADE,
+                                note = "Geçmiş fiş silindi (${DateUtils.formatIsoToDisplay(full.slip.productionDateIso)})"
+                            )
+                        )
+                    }
+                    restoredCount++
+                }
+            }
+            slipDao.deleteSlipsByIds(slipIds)
+            val msg = if (restoredCount > 0) {
+                "${slipIds.size} fiş silindi ve $restoredCount kapatılmış fişin stoğu partilere iade edildi."
+            } else {
+                "${slipIds.size} fiş silindi."
+            }
+            CloseSlipResult.Info(msg)
         }
     }
 }

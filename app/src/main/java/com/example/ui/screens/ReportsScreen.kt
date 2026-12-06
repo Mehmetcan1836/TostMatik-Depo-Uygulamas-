@@ -19,16 +19,23 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,7 +43,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -71,6 +80,18 @@ fun ReportsScreen(
     val allSlips by viewModel.allSlips.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableStateOf(0) }
+    var isSelectionMode by remember { mutableStateOf(false) }
+    var selectedSlipIds by remember { mutableStateOf(setOf<Long>()) }
+    var deleteConfirmIds by remember { mutableStateOf<List<Long>?>(null) }
+    var restoreStockOnDelete by remember { mutableStateOf(true) }
+
+    LaunchedEffect(allSlips) {
+        val validIds = allSlips.map { it.slip.id }.toSet()
+        selectedSlipIds = selectedSlipIds.intersect(validIds)
+        if (allSlips.isEmpty()) {
+            isSelectionMode = false
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = selectedTab) {
@@ -127,7 +148,11 @@ fun ReportsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(summaries, key = { it.productId }) { s ->
+                        items(
+                            items = summaries,
+                            key = { it.productId },
+                            contentType = { "summary_card" }
+                        ) { s ->
                             val wasteRatio = if (s.totalDeliveredMilli > 0L) {
                                 s.round3WasteMilli.toFloat() / s.totalDeliveredMilli.toFloat()
                             } else 0f
@@ -224,7 +249,11 @@ fun ReportsScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            items(traceResults) { rec ->
+                            items(
+                                items = traceResults,
+                                key = { it.dispatchId },
+                                contentType = { "trace_card" }
+                            ) { rec ->
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
@@ -273,98 +302,268 @@ fun ReportsScreen(
             }
 
             2 -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(allSlips, key = { it.slip.id }) { slip ->
-                        val isClosed = slip.slip.status == DailySlipEntity.STATUS_CLOSED
-                        val activeProductsCount = slip.lines.count { it.dispatches.isNotEmpty() || it.line.targetQtyMilli > 0L }
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            shape = RoundedCornerShape(14.dp),
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (allSlips.isNotEmpty()) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onOpenSlipDate(slip.slip.productionDateIso) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            if (!isSelectionMode) {
+                                Text(
+                                    text = "${allSlips.size} kayıtlı fiş",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        isSelectionMode = true
+                                        selectedSlipIds = emptySet()
+                                    },
+                                    modifier = Modifier.testTag("select_slips_mode_btn")
                                 ) {
-                                    Column {
-                                        Text(
-                                            text = DateUtils.formatIsoToDayLabel(slip.slip.productionDateIso),
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "${slip.slip.docNo} • $activeProductsCount aktif satır",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    StatusPill(
-                                        text = if (isClosed) "KAPATILDI" else "AÇIK",
-                                        containerColor = if (isClosed) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.tertiaryContainer
-                                        },
-                                        contentColor = if (isClosed) {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onTertiaryContainer
-                                        }
+                                    Icon(Icons.Default.CheckBox, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Seç & Sil")
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "${selectedSlipIds.size} seçili",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    val allSelected = selectedSlipIds.size == allSlips.size
+                                    TextButton(
+                                        onClick = {
+                                            selectedSlipIds = if (allSelected) {
+                                                emptySet()
+                                            } else {
+                                                allSlips.map { it.slip.id }.toSet()
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("select_all_slips_btn")
+                                    ) {
+                                        Text(if (allSelected) "Temizle" else "Tümünü Seç")
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TextButton(
+                                        onClick = {
+                                            isSelectionMode = false
+                                            selectedSlipIds = emptySet()
+                                        }
+                                    ) {
+                                        Text("İptal")
+                                    }
+                                    Button(
+                                        enabled = selectedSlipIds.isNotEmpty(),
+                                        onClick = {
+                                            restoreStockOnDelete = true
+                                            deleteConfirmIds = selectedSlipIds.toList()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = MaterialTheme.colorScheme.error,
+                                            contentColor = MaterialTheme.colorScheme.onError
+                                        ),
+                                        modifier = Modifier.testTag("delete_selected_slips_btn")
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Sil (${selectedSlipIds.size})")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (allSlips.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Henüz kayıtlı geçmiş fiş bulunmuyor.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            items(
+                                items = allSlips,
+                                key = { it.slip.id },
+                                contentType = { "past_slip_card" }
+                            ) { slip ->
+                                val isClosed = slip.slip.status == DailySlipEntity.STATUS_CLOSED
+                                val activeProductsCount = slip.lines.count { it.dispatches.isNotEmpty() || it.line.targetQtyMilli > 0L }
+                                val isChecked = selectedSlipIds.contains(slip.slip.id)
+
+                                fun toggleSelection() {
+                                    selectedSlipIds = if (isChecked) {
+                                        selectedSlipIds - slip.slip.id
+                                    } else {
+                                        selectedSlipIds + slip.slip.id
+                                    }
                                 }
 
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Card(
+                                    colors = CardDefaults.cardColors(
+                                        containerColor = if (isSelectionMode && isChecked) {
+                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surface
+                                        }
+                                    ),
+                                    border = BorderStroke(
+                                        width = if (isSelectionMode && isChecked) 1.5.dp else 1.dp,
+                                        color = if (isSelectionMode && isChecked) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    ),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("past_slip_card_${slip.slip.id}")
+                                        .clickable {
+                                            if (isSelectionMode) {
+                                                toggleSelection()
+                                            } else {
+                                                onOpenSlipDate(slip.slip.productionDateIso)
+                                            }
+                                        }
                                 ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val bytes = ExportService.generateFr0803Pdf(slip)
-                                            val uri = ExportService.createExportFileUri(
-                                                context,
-                                                "Tostmatik_FR0803_${slip.slip.productionDateIso}.pdf",
-                                                bytes
-                                            )
-                                            ExportService.shareFile(context, uri, "application/pdf", "FR-08-03 PDF Paylaş")
-                                        },
-                                        modifier = Modifier.weight(1f)
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("PDF")
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            val bytes = ExportService.generateFr0803Xlsx(slip)
-                                            val uri = ExportService.createExportFileUri(
-                                                context,
-                                                "Tostmatik_FR0803_${slip.slip.productionDateIso}.xlsx",
-                                                bytes
-                                            )
-                                            ExportService.shareFile(
-                                                context,
-                                                uri,
-                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                                "FR-08-03 Excel Paylaş"
-                                            )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Excel")
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (isSelectionMode) {
+                                                    Checkbox(
+                                                        checked = isChecked,
+                                                        onCheckedChange = { toggleSelection() },
+                                                        modifier = Modifier.testTag("slip_checkbox_${slip.slip.id}")
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = DateUtils.formatIsoToDayLabel(slip.slip.productionDateIso),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        text = "${slip.slip.docNo} • $activeProductsCount aktif satır",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                StatusPill(
+                                                    text = if (isClosed) "KAPATILDI" else "AÇIK",
+                                                    containerColor = if (isClosed) {
+                                                        MaterialTheme.colorScheme.primaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.tertiaryContainer
+                                                    },
+                                                    contentColor = if (isClosed) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onTertiaryContainer
+                                                    }
+                                                )
+                                                if (!isSelectionMode) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            restoreStockOnDelete = true
+                                                            deleteConfirmIds = listOf(slip.slip.id)
+                                                        },
+                                                        modifier = Modifier.testTag("delete_single_slip_${slip.slip.id}")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = "Fişi sil",
+                                                            tint = MaterialTheme.colorScheme.error
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (!isSelectionMode) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        runCatching {
+                                                            val bytes = ExportService.generateFr0803Pdf(slip)
+                                                            val uri = ExportService.createExportFileUri(
+                                                                context,
+                                                                "Tostmatik_FR0803_${slip.slip.productionDateIso}.pdf",
+                                                                bytes
+                                                            )
+                                                            ExportService.shareFile(context, uri, "application/pdf", "FR-08-03 PDF Paylaş")
+                                                        }.onFailure {
+                                                            viewModel.showMessage("PDF paylaşılamadı: ${it.localizedMessage ?: "Uygun uygulama bulunamadı"}")
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("PDF")
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        runCatching {
+                                                            val bytes = ExportService.generateFr0803Xlsx(slip)
+                                                            val uri = ExportService.createExportFileUri(
+                                                                context,
+                                                                "Tostmatik_FR0803_${slip.slip.productionDateIso}.xlsx",
+                                                                bytes
+                                                            )
+                                                            ExportService.shareFile(
+                                                                context,
+                                                                uri,
+                                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                                "FR-08-03 Excel Paylaş"
+                                                            )
+                                                        }.onFailure {
+                                                            viewModel.showMessage("Excel paylaşılamadı: ${it.localizedMessage ?: "Uygun uygulama bulunamadı"}")
+                                                        }
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("Excel")
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -374,4 +573,65 @@ fun ReportsScreen(
             }
         }
     }
+
+    deleteConfirmIds?.let { ids ->
+        val hasClosedSlip = allSlips.any { it.slip.id in ids && it.slip.status == DailySlipEntity.STATUS_CLOSED }
+        AlertDialog(
+            onDismissRequest = { deleteConfirmIds = null },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Fiş Silme Onayı") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (ids.size == 1) {
+                            "Seçilen geçmiş fiş ve bağlı sevkiyat kayıtları silinecek."
+                        } else {
+                            "Seçilen ${ids.size} geçmiş fiş ve bağlı sevkiyat kayıtları silinecek."
+                        }
+                    )
+                    if (hasClosedSlip) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { restoreStockOnDelete = !restoreStockOnDelete }
+                        ) {
+                            Checkbox(
+                                checked = restoreStockOnDelete,
+                                onCheckedChange = { restoreStockOnDelete = it }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Kapatılmış fişlerin stok düşümünü partilere iade et",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteSlips(ids, restoreStockOnDelete)
+                        deleteConfirmIds = null
+                        selectedSlipIds = emptySet()
+                        isSelectionMode = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("confirm_delete_slips_btn")
+                ) {
+                    Text("Evet, Sil")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteConfirmIds = null }) {
+                    Text("Vazgeç")
+                }
+            }
+        )
+    }
 }
+

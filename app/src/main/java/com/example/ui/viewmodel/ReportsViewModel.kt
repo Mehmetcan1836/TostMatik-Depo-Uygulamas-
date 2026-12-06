@@ -4,13 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.FullDailySlip
+import com.example.data.repository.CloseSlipResult
 import com.example.data.repository.WarehouseRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class ProductConsumptionSummary(
     val productId: Long,
@@ -24,6 +28,7 @@ data class ProductConsumptionSummary(
 )
 
 data class BatchUsageRecord(
+    val dispatchId: Long,
     val dateIso: String,
     val slipStatus: String,
     val productName: String,
@@ -41,13 +46,16 @@ enum class ReportRange(val label: String, val days: Int?) {
     ALL("Tüm Kayıtlar", null)
 }
 
-class ReportsViewModel(repository: WarehouseRepository) : ViewModel() {
+class ReportsViewModel(private val repository: WarehouseRepository) : ViewModel() {
 
     private val _selectedRange = MutableStateFlow(ReportRange.DAYS_30)
     val selectedRange: StateFlow<ReportRange> = _selectedRange.asStateFlow()
 
     private val _batchSearchQuery = MutableStateFlow("")
     val batchSearchQuery: StateFlow<String> = _batchSearchQuery.asStateFlow()
+
+    private val _feedbackMessage = MutableStateFlow<String?>(null)
+    val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
     val allSlips: StateFlow<List<FullDailySlip>> = repository.observeAllSlips()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -102,7 +110,9 @@ class ReportsViewModel(repository: WarehouseRepository) : ViewModel() {
             }
         }
         map.values.filter { it.totalTargetMilli > 0L || it.totalDeliveredMilli > 0L }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val batchTraceResults: StateFlow<List<BatchUsageRecord>> = combine(
         allSlips,
@@ -118,6 +128,7 @@ class ReportsViewModel(repository: WarehouseRepository) : ViewModel() {
                         line.product.name.lowercase().contains(q)
                     ) {
                         records += BatchUsageRecord(
+                            dispatchId = d.id,
                             dateIso = full.slip.productionDateIso,
                             slipStatus = full.slip.status,
                             productName = line.product.name,
@@ -133,7 +144,9 @@ class ReportsViewModel(repository: WarehouseRepository) : ViewModel() {
             }
         }
         records
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setRange(range: ReportRange) {
         _selectedRange.value = range
@@ -141,6 +154,24 @@ class ReportsViewModel(repository: WarehouseRepository) : ViewModel() {
 
     fun setBatchSearchQuery(query: String) {
         _batchSearchQuery.value = query
+    }
+
+    fun clearFeedback() {
+        _feedbackMessage.value = null
+    }
+
+    fun showMessage(message: String) {
+        _feedbackMessage.value = message
+    }
+
+    fun deleteSlips(slipIds: List<Long>, restoreStockForClosed: Boolean) {
+        viewModelScope.launch {
+            when (val res = repository.deleteSlips(slipIds, restoreStockForClosed)) {
+                is CloseSlipResult.Info -> _feedbackMessage.value = res.message
+                is CloseSlipResult.Error -> _feedbackMessage.value = res.message
+                CloseSlipResult.Success -> _feedbackMessage.value = "Seçilen fişler silindi."
+            }
+        }
     }
 
     class Factory(private val repository: WarehouseRepository) : ViewModelProvider.Factory {

@@ -82,6 +82,19 @@ class InventoryViewModel(private val repository: WarehouseRepository) : ViewMode
         }
     }
 
+    fun addBatches(entries: List<com.example.data.repository.PendingBatchInput>) {
+        viewModelScope.launch {
+            val count = repository.addBatches(entries)
+            if (count > 0) {
+                _feedbackMessage.value = if (count == 1) {
+                    "Parti (${entries.first().batchNo}) envantere eklendi."
+                } else {
+                    "$count ürün partisi envantere eklendi."
+                }
+            }
+        }
+    }
+
     fun adjustBatchRemaining(batchId: Long, newRemainingMilli: Long, note: String) {
         viewModelScope.launch {
             repository.adjustBatchRemaining(batchId, newRemainingMilli, note)

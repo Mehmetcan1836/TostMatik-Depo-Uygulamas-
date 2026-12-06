@@ -8,9 +8,11 @@ import com.example.data.local.DailySlipEntity
 import com.example.data.local.DispatchEntryEntity
 import com.example.data.local.ProductEntity
 import com.example.data.repository.CloseSlipResult
+import com.example.data.repository.PendingBatchInput
 import com.example.data.repository.WarehouseRepository
 import com.example.domain.UnitEngine
 import com.example.export.ExportService
+import com.example.ui.components.buildUnitOptions
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -160,5 +162,91 @@ class WarehouseLedgerTest {
         assertTrue(reopenResult is CloseSlipResult.Success)
         val batchAfterReopen = db.inventoryDao().getBatchById(batchId)!!
         assertEquals(200_000L, batchAfterReopen.remainingQtyMilli)
+    }
+
+    @Test
+    fun `dispatch unit options exclude koli and palet when dispatchUnitsOnly is true`() {
+        val jambon = ProductEntity(
+            id = 2,
+            name = "DANA JAMBON",
+            baseUnit = "paket",
+            containerName = "Koli",
+            unitsPerContainerMilli = 24_000L,
+            containersPerPallet = 40
+        )
+        val kavurma = ProductEntity(
+            id = 1,
+            name = "KAVURMA",
+            baseUnit = "kg",
+            containerName = "Koli",
+            unitsPerContainerMilli = 4_000L,
+            subUnitName = "Baton",
+            unitsPerSubUnitMilli = 2_000L,
+            containersPerPallet = 50
+        )
+        val tereyagi = ProductEntity(
+            id = 8,
+            name = "TEREYAĞI",
+            baseUnit = "kg",
+            containerName = "Koli",
+            unitsPerContainerMilli = 12_000L,
+            subUnitName = "Paket",
+            unitsPerSubUnitMilli = 1_000L
+        )
+
+        val jambonUnits = buildUnitOptions(jambon, dispatchUnitsOnly = true).map { it.label }
+        assertEquals(listOf("paket"), jambonUnits)
+
+        val kavurmaUnits = buildUnitOptions(kavurma, dispatchUnitsOnly = true).map { it.label }
+        assertEquals(listOf("kg"), kavurmaUnits)
+
+        val tereyagiUnits = buildUnitOptions(tereyagi, dispatchUnitsOnly = true).map { it.label }
+        assertEquals(listOf("kg", "paket (1 kg)"), tereyagiUnits)
+    }
+
+    @Test
+    fun `batch addBatches saves multiple products and deleteSlips restores stock for closed slips`() = runTest {
+        repo.ensureSeedCatalog()
+        val products = repo.observeActiveProducts().first()
+        val kavurma = products.first { it.name == "KAVURMA" }
+        val jambon = products.first { it.name == "DANA JAMBON" }
+
+        val savedCount = repo.addBatches(
+            listOf(
+                PendingBatchInput(
+                    productId = kavurma.id,
+                    batchNo = "P-KAV-1",
+                    expiryRaw = "10.05.27",
+                    initialQtyMilli = 40_000L,
+                    notes = "Marka A"
+                ),
+                PendingBatchInput(
+                    productId = jambon.id,
+                    batchNo = "P-JAM-1",
+                    expiryRaw = "12.05.27",
+                    initialQtyMilli = 50_000L,
+                    notes = "Marka B",
+                    customUnitsPerContainerMilli = 10_000L
+                )
+            )
+        )
+        assertEquals(2, savedCount)
+
+        val kavBatch = repo.observeBatchesForProduct(kavurma.id).first().first { it.batchNo == "P-KAV-1" }
+        val jamBatch = repo.observeBatchesForProduct(jambon.id).first().first { it.batchNo == "P-JAM-1" }
+        assertEquals(10_000L, jamBatch.customUnitsPerContainerMilli)
+
+        val dateIso = "2026-12-07"
+        repo.ensureOrGetSlipForDate(dateIso)
+        val slip = repo.observeSlipByDate(dateIso).first()!!
+        val kavLine = slip.lines.first { it.product.id == kavurma.id }
+        repo.saveDispatchEntry(kavLine.line.id, 1, kavBatch.id, 12_000L, DispatchEntryEntity.REASON_NORMAL, "")
+        assertTrue(repo.closeSlipAndDeductStock(slip.slip.id) is CloseSlipResult.Success)
+        assertEquals(28_000L, db.inventoryDao().getBatchById(kavBatch.id)!!.remainingQtyMilli)
+
+        val delRes = repo.deleteSlips(listOf(slip.slip.id), restoreStockForClosed = true)
+        assertTrue(delRes is CloseSlipResult.Info)
+        assertEquals(40_000L, db.inventoryDao().getBatchById(kavBatch.id)!!.remainingQtyMilli)
+        assertFalse(repo.observeAllSlips().first().any { it.slip.id == slip.slip.id })
     }
 }

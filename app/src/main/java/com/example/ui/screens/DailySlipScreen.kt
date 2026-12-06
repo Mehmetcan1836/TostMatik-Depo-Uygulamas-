@@ -119,8 +119,13 @@ fun DailySlipScreen(
     ) { uri ->
         val bytes = pendingExportBytes
         if (uri != null && bytes != null) {
-            ExportService.writeToUri(context, uri, bytes)
-            onShowMessage("FR-08-03 PDF dosyası cihaza kaydedildi.")
+            runCatching {
+                ExportService.writeToUri(context, uri, bytes)
+            }.onSuccess {
+                onShowMessage("FR-08-03 PDF dosyası cihaza kaydedildi.")
+            }.onFailure {
+                onShowMessage("PDF kaydedilemedi: ${it.localizedMessage ?: "Bilinmeyen hata"}")
+            }
         }
         pendingExportBytes = null
     }
@@ -129,8 +134,13 @@ fun DailySlipScreen(
     ) { uri ->
         val bytes = pendingExportBytes
         if (uri != null && bytes != null) {
-            ExportService.writeToUri(context, uri, bytes)
-            onShowMessage("FR-08-03 Excel (.xlsx) dosyası cihaza kaydedildi.")
+            runCatching {
+                ExportService.writeToUri(context, uri, bytes)
+            }.onSuccess {
+                onShowMessage("FR-08-03 Excel (.xlsx) dosyası cihaza kaydedildi.")
+            }.onFailure {
+                onShowMessage("Excel kaydedilemedi: ${it.localizedMessage ?: "Bilinmeyen hata"}")
+            }
         }
         pendingExportBytes = null
     }
@@ -260,18 +270,22 @@ fun DailySlipScreen(
                                     onClick = {
                                         showExportMenu = false
                                         val s = slip ?: return@DropdownMenuItem
-                                        val bytes = ExportService.generateFr0803Xlsx(s)
-                                        val uri = ExportService.createExportFileUri(
-                                            context,
-                                            "Tostmatik_FR0803_${s.slip.productionDateIso}.xlsx",
-                                            bytes
-                                        )
-                                        ExportService.shareFile(
-                                            context,
-                                            uri,
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "FR-08-03 Excel Paylaş"
-                                        )
+                                        runCatching {
+                                            val bytes = ExportService.generateFr0803Xlsx(s)
+                                            val uri = ExportService.createExportFileUri(
+                                                context,
+                                                "Tostmatik_FR0803_${s.slip.productionDateIso}.xlsx",
+                                                bytes
+                                            )
+                                            ExportService.shareFile(
+                                                context,
+                                                uri,
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                                "FR-08-03 Excel Paylaş"
+                                            )
+                                        }.onFailure {
+                                            onShowMessage("Excel paylaşılamadı: ${it.localizedMessage ?: "Uygun uygulama bulunamadı"}")
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -291,13 +305,17 @@ fun DailySlipScreen(
                                     onClick = {
                                         showExportMenu = false
                                         val s = slip ?: return@DropdownMenuItem
-                                        val bytes = ExportService.generateFr0803Pdf(s)
-                                        val uri = ExportService.createExportFileUri(
-                                            context,
-                                            "Tostmatik_FR0803_${s.slip.productionDateIso}.pdf",
-                                            bytes
-                                        )
-                                        ExportService.shareFile(context, uri, "application/pdf", "FR-08-03 PDF Paylaş")
+                                        runCatching {
+                                            val bytes = ExportService.generateFr0803Pdf(s)
+                                            val uri = ExportService.createExportFileUri(
+                                                context,
+                                                "Tostmatik_FR0803_${s.slip.productionDateIso}.pdf",
+                                                bytes
+                                            )
+                                            ExportService.shareFile(context, uri, "application/pdf", "FR-08-03 PDF Paylaş")
+                                        }.onFailure {
+                                            onShowMessage("PDF paylaşılamadı: ${it.localizedMessage ?: "Uygun uygulama bulunamadı"}")
+                                        }
                                     }
                                 )
                                 DropdownMenuItem(
@@ -320,8 +338,29 @@ fun DailySlipScreen(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         if (slip == null) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("Fiş hazırlanıyor...", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "Bu tarih için fiş silinmiş veya henüz oluşturulmamış.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Button(
+                        onClick = { viewModel.recreateCurrentSlip() },
+                        modifier = Modifier.testTag("recreate_slip_btn")
+                    ) {
+                        Text("Fiş Oluştur")
+                    }
+                }
             }
         } else {
             Box(modifier = Modifier.weight(1f)) {

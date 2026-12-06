@@ -104,6 +104,7 @@ fun GurmeDepoApp(container: AppContainer) {
 
     val slipFeedback by dailySlipVm.feedbackMessage.collectAsStateWithLifecycle()
     val invFeedback by inventoryVm.feedbackMessage.collectAsStateWithLifecycle()
+    val repFeedback by reportsVm.feedbackMessage.collectAsStateWithLifecycle()
 
     LaunchedEffect(slipFeedback) {
         slipFeedback?.let { msg ->
@@ -115,6 +116,12 @@ fun GurmeDepoApp(container: AppContainer) {
         invFeedback?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             inventoryVm.clearFeedback()
+        }
+    }
+    LaunchedEffect(repFeedback) {
+        repFeedback?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            reportsVm.clearFeedback()
         }
     }
 

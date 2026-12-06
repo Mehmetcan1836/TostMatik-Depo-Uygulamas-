@@ -243,8 +243,8 @@ fun InventoryScreen(viewModel: InventoryViewModel) {
             products = activeProducts,
             initialProduct = preselected,
             onDismiss = { showAddBatch = false },
-            onSave = { prodId, batchNo, skt, qty, notes, customSize ->
-                viewModel.addBatch(prodId, batchNo, skt, qty, notes, customSize)
+            onSaveBatchList = { entries ->
+                viewModel.addBatches(entries)
                 showAddBatch = false
             }
         )

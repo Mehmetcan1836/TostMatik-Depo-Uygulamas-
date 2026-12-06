@@ -36,7 +36,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,6 +101,16 @@ fun DispatchEntrySheet(
     var wasteReason by remember { mutableStateOf(DispatchEntryEntity.REASON_FIRE_BOZUK) }
     var note by remember { mutableStateOf("") }
     var showAddBatchDialog by remember { mutableStateOf(false) }
+    var inputResetTrigger by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(batches) {
+        if (selectedBatchId == null || batches.none { it.id == selectedBatchId }) {
+            selectedBatchId = lineDetails.dispatches.lastOrNull()?.batchId
+                ?.takeIf { id -> batches.any { it.id == id } }
+                ?: batches.firstOrNull { it.remainingQtyMilli > 0L }?.id
+                ?: batches.firstOrNull()?.id
+        }
+    }
 
     val totalIssued = lineDetails.dispatches.sumOf { it.quantityMilli }
     val remainingOrderMilli = (lineDetails.line.targetQtyMilli - totalIssued).coerceAtLeast(0L)
@@ -333,7 +345,9 @@ fun DispatchEntrySheet(
                 FlexibleQuantityInput(
                     product = product,
                     initialMilli = prefillMilli,
+                    resetTrigger = inputResetTrigger,
                     containerMilliOverride = selectedBatch?.customUnitsPerContainerMilli ?: 0L,
+                    dispatchUnitsOnly = true,
                     label = "$selectedRound. Sevk Miktarı",
                     testTagPrefix = "dispatch_qty",
                     onMilliChanged = { quantityMilli = it }
@@ -414,6 +428,7 @@ fun DispatchEntrySheet(
                                 editingDispatchId = 0L
                                 prefillMilli = 0L
                                 note = ""
+                                inputResetTrigger++
                             },
                             modifier = Modifier.weight(1f)
                         ) { Text("Vazgeç") }
@@ -440,6 +455,7 @@ fun DispatchEntrySheet(
                             editingDispatchId = 0L
                             prefillMilli = 0L
                             note = ""
+                            inputResetTrigger++
                         },
                         modifier = Modifier
                             .weight(1.4f)
@@ -463,9 +479,18 @@ fun DispatchEntrySheet(
             products = listOf(product),
             initialProduct = product,
             onDismiss = { showAddBatchDialog = false },
-            onSave = { prodId, batchNo, skt, qty, batchNotes, customSize ->
-                onQuickAddBatch(prodId, batchNo, skt, qty, batchNotes, customSize) { createdId ->
-                    selectedBatchId = createdId
+            onSaveBatchList = { entries ->
+                entries.firstOrNull()?.let { item ->
+                    onQuickAddBatch(
+                        item.productId,
+                        item.batchNo,
+                        item.expiryRaw,
+                        item.initialQtyMilli,
+                        item.notes,
+                        item.customUnitsPerContainerMilli
+                    ) { createdId ->
+                        selectedBatchId = createdId
+                    }
                 }
                 showAddBatchDialog = false
             }

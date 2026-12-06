@@ -133,6 +133,12 @@ class DailySlipViewModel(private val repository: WarehouseRepository) : ViewMode
         _selectedDateIso.value = dateIso
     }
 
+    fun recreateCurrentSlip() {
+        viewModelScope.launch {
+            repository.ensureOrGetSlipForDate(_selectedDateIso.value)
+        }
+    }
+
     fun shiftDate(deltaDays: Int) {
         _selectedDateIso.value = DateUtils.shiftIsoDate(_selectedDateIso.value, deltaDays)
     }

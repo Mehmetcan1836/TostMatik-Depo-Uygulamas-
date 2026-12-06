@@ -167,4 +167,7 @@ interface DailySlipDao {
 
     @Query("SELECT * FROM daily_slip_lines WHERE slipId = :slipId AND productId = :productId LIMIT 1")
     suspend fun findLine(slipId: Long, productId: Long): DailySlipLineEntity?
+
+    @Query("DELETE FROM daily_slips WHERE id IN (:slipIds)")
+    suspend fun deleteSlipsByIds(slipIds: List<Long>)
 }
