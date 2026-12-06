@@ -1,0 +1,6 @@
+{
+  "name": "Tostmatik",
+  "description": "Tostmatik & Gurme Hammadde Depo Çıkış ve Teslim Fişi (FR-08-03), paket/koli/kg stok takibi ve Excel/PDF dışa aktarım uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
